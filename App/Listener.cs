@@ -112,7 +112,7 @@ internal sealed class Listener : IDisposable
         var wake = new Choices("dispatch");
         var always = new Choices("traffic stop", "traffic stop northbound", "traffic stop southbound", "traffic stop eastbound", "traffic stop westbound",
             "read plates", "clear the list", "clear plates", "never mind", "cancel", "forget it",
-            "run plate", "code 4", "more units", "I need more units", "suspect fleeing", "suspect is fleeing", "one in custody", "suspect in custody", "clear", "end traffic stop",
+            "run plate", "check bolo", "check the bolo list", "bolo update", "stop the update", "stop", "scan my screen", "code 4", "more units", "I need more units", "suspect fleeing", "suspect is fleeing", "one in custody", "suspect in custody", "clear", "end traffic stop",
             "bolo", "bolo all", "keep an eye on license plate", "officers be on the lookout for license plate");
         var toDispatch = new Choices([.. VoiceChat.Commands.Templates, .. phrases]);
         var tenCode = new Choices(Enumerable.Range(1, 99).Select(n => $"10 {n}").ToArray());

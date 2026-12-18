@@ -9,15 +9,18 @@ namespace VoiceChat;
 /// The app's window, and everything the brain needs from Windows.
 internal sealed class MainWindow : Window, IHost
 {
-    private static readonly string SettingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoiceChat", "settings.json");
+    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoiceChat");
+    private static readonly string SettingsFile = Path.Combine(Folder, "settings.json");
 
     private readonly Settings settings = Settings.Load(SettingsFile);
     private readonly Brain brain;
     private readonly Listener listener = new();
     private readonly Voice voice = new();
     private readonly Typer typer = new();
+    private readonly Game game;
+    private readonly Log log = new(Path.Combine(Folder, "log.txt"));
     private readonly Banner banner = new();
-    private readonly Overlay platesPopup = new(Spot.Right), stopPopup = new(Spot.Left);
+    private readonly Overlay platesPopup = new(Corner.Right), stopPopup = new(Corner.Left);
 
     private readonly Button start = new() { Padding = new Thickness(18, 6, 18, 6), IsDefault = true };
     private readonly TextBlock state = new() { FontSize = 16, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
@@ -28,7 +31,7 @@ internal sealed class MainWindow : Window, IHost
 
     public MainWindow()
     {
-        brain = new Brain(settings, this);
+        brain = new Brain(settings, this, game = new Game(typer), log.Write);
         Title = "VoiceChat";
         Width = 420;
         SizeToContent = SizeToContent.Height;
@@ -45,7 +48,11 @@ internal sealed class MainWindow : Window, IHost
         voice.Talking += talking => listener.Muted = talking;
         typer.Problem += why => Dispatcher.BeginInvoke(() => Show("NOT TYPED", why, Mood.Problem, 4));
         Changed();
-        Loaded += (_, _) => Show("VOICECHAT", "Press Start, then say “dispatch”.", Mood.Hearing, 10);
+        Loaded += (_, _) =>
+        {
+            Show("VOICECHAT", "Press Start, then say “dispatch”.", Mood.Hearing, 10);
+            brain.Watch();
+        };
     }
 
     private void Toggle()
@@ -138,6 +145,12 @@ internal sealed class MainWindow : Window, IHost
             Tick("Police radio talk (10-8, 10-4…)", settings.PoliceTalk, v => settings.PoliceTalk = v),
             Tick("Press Enter to send", settings.PressEnter, v => settings.PressEnter = v),
             Tick("Read it back out loud", settings.TalkBack, v => settings.TalkBack = v));
+        Line();
+        Add(Heading("In the game"),
+            Tick("Read the game's screen (BOLO list, plates, streets)", settings.ReadScreen, v => settings.ReadScreen = v),
+            Tick("Check if a stopped car is still wanted by itself (presses 0)", settings.AutoBolo, v => settings.AutoBolo = v),
+            Tick("Hit PANIC on the radio when I die (presses Y)", settings.AutoPanic, v => settings.AutoPanic = v),
+            Small(Game.CanRead ? "Pictures of the game stay on this PC and are thrown away right after reading." : "Windows can't read text in English yet. Add English (United States) in Settings > Time & language > Language, then open VoiceChat again."));
         Line();
         Add(endStop, plates);
         return all;

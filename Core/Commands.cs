@@ -133,6 +133,10 @@ public static class Commands
     }
 
     /// Only "dispatch" so far, nothing after it.
+    /// "Stop" or "cancel" while the app is going through the BOLO list.
+    public static bool IsStopUpdate(string heard) =>
+        Has(@"^((dispatch|okay|ok|no) )*(stop|cancel|never ?mind|quit)( (it|that|the|bolo|bolos|update|updating))*$", PlainWords(heard));
+
     public static bool IsWake(string heard)
     {
         var s = FixDispatch(heard).Trim();

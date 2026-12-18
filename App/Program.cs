@@ -14,6 +14,7 @@ internal static class Program
             MessageBox.Show("VoiceChat is already open.", "VoiceChat");
             return;
         }
+        _ = Native.timeBeginPeriod(1);                       // without this, Windows stretches every short wait
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         app.DispatcherUnhandledException += (_, e) =>
         {

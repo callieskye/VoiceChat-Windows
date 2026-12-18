@@ -78,6 +78,154 @@ foreach (var want in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "mac-
     File.WriteAllText(file, "{\"Cars\":null}"); Check(Settings.Load(file).Cars.Count == 0, "missing parts are fine");
     Directory.Delete(Path.GetDirectoryName(file)!, true);
 }
+
+// Reading the game, with a pretend one. All at the same time, because most of it is waiting.
+{
+    static Car Number(int i) => new($"{(char)('A' + i)}{(char)('Z' - i)}{(char)('A' + i * 7 % 26)}-{100 + i * 37}", $"{new[] { "Falcon Stallion", "Chevlon Corbeta", "Kovac Heladera", "Navara Horizon", "Strugatti Ettore" }[i % 5]} {2001 + i}");
+    var results = new System.Collections.Concurrent.ConcurrentQueue<(bool Ok, string Name)>();
+    Task Play(string name, PretendGame game, Func<Brain, Pretend, Settings, Action<bool, string>, Task> test, Settings? settings = null) => OneThread.Run(async () =>
+    {
+        var host = new Pretend();
+        var log = new List<string>();
+        var brain = new Brain(settings ??= new(), host, game, text => { lock (log) log.Add(text); });
+        brain.Started();
+        brain.Watch();
+        await test(brain, host, settings, (ok, what) => results.Enqueue((ok, $"{name}: {what}" + (ok ? "" : $"\n   typed {string.Join(" | ", host.Typed)}\n   did {string.Join(" ", game.Did)}\n   shown {string.Join(" | ", host.Shown.TakeLast(6))}\n   log {string.Join("\n       ", log.TakeLast(8))}"))));
+        if (log.Any(l => l.StartsWith("ERROR"))) results.Enqueue((false, name + ": " + log.First(l => l.StartsWith("ERROR"))));
+    });
+    static async Task<bool> Soon(Func<bool> done, double seconds = 30) { var end = DateTime.UtcNow.AddSeconds(seconds); while (!done()) { if (DateTime.UtcNow > end) return false; await Task.Delay(20); } return true; }
+    var five = Enumerable.Range(0, 5).Select(Number).ToList();
+    var twenty = Enumerable.Range(0, 20).Select(Number).ToList();
+
+    await Task.WhenAll(
+        Play("wanted car", new() { Cars = [.. five], OnRoad = five[3].Plate }, async (brain, host, saved, check) =>
+        {
+            brain.Handle("traffic stop");
+            check(await Soon(() => host.Typed.Count == 1) && host.Typed[0] == $"[R] Traffic stop, northbound on Rockport Rd, plate {five[3].Plate}", "one message with the street and the plate");
+            brain.Handle("run plate");
+            check(await Soon(() => host.Typed.Count == 2) && host.Typed[1] == $"[R] Plate {five[3].Plate} is wanted", "looks it up and says so");
+            check(brain.Stop?.Bolo == Bolo.Wanted && saved.Cars.Count == 5, "the list gets saved on the way");
+            check(brain.Shown.Select(c => c.Plate).SequenceEqual(five.Where(c => c != five[3]).Select(c => c.Plate)), "in the game's order, the called one off the popup");
+        }),
+        Play("not wanted", new() { Cars = [.. twenty], OnRoad = "QQQ-555" }, async (brain, host, _, check) =>
+        {
+            brain.Handle("traffic stop southbound");
+            check(await Soon(() => host.Typed.Count == 1) && host.Typed[0] == "[R] Traffic stop, southbound on Rockport Rd, plate QQQ-555", "the direction you say wins");
+            brain.Handle("run plate");
+            check(await Soon(() => brain.Stop?.Bolo == Bolo.Clear) && await Soon(() => host.Shown.Any(s => s.StartsWith("NOT WANTED"))) && host.Typed.Count == 1, "goes down the whole list, types nothing");
+        }),
+        Play("wanted, far down", new() { Cars = [.. twenty], OnRoad = twenty[17].Plate }, async (brain, host, _, check) =>
+        {
+            brain.Handle("traffic stop at the bank");
+            check(await Soon(() => host.Typed.Count == 1) && host.Typed[0] == $"[R] Traffic stop at the bank, plate {twenty[17].Plate}", "a place you say is kept");
+            brain.Handle("run plate");
+            check(await Soon(() => host.Typed.Count == 2) && host.Typed[1].StartsWith($"[R] Plate {twenty[17].Plate} is wanted"), "found at the bottom of a long list");
+        }),
+        Play("update", new() { Cars = [.. twenty] }, async (brain, host, saved, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            brain.Handle("bolo update");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(twenty), "every car, in the game's order");
+            check(!game.Tablet && game.Did.SequenceEqual(["Zero", "X"]), "opened with 0, closed with the X, nothing else clicked");
+            game.Cars.RemoveAt(11); game.Cars.RemoveAt(0);
+            host.Shown.Clear();
+            brain.Handle("bolo update");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(game.Cars) && host.Typed.Count == 0, "cars that left the game's list go away");
+        }),
+        Play("login page", new() { Cars = [.. five], Login = true }, async (brain, host, _, check) =>
+        {
+            brain.Handle("bolo update");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(five) && ((PretendGame)brain.Playing!).Did.SequenceEqual(["Zero", "submit", "X"]), "clicks SUBMIT, then carries on");
+        }),
+        Play("you open the list", new() { Cars = [.. five] }, async (brain, host, _, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            game.Tablet = true;
+            check(await Soon(() => brain.Shown.SequenceEqual(five)), "saved by itself");
+            brain.Delete(five[1]);
+            await Task.Delay(1500);
+            check(brain.Shown.Count == 4, "a deleted one stays away");
+            game.Cars.RemoveAt(0);
+            check(await Soon(() => brain.Shown.Count == 3) && game.Did.IsEmpty && game.Tablet, "one that left goes away, and it never clicks");
+        }),
+        Play("PANIC", new() { Cars = [.. five] }, async (brain, host, _, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            await Task.Delay(700);
+            var start = DateTime.UtcNow;
+            game.Red = "You Died!";
+            check(await Soon(() => game.Panics == 1) && DateTime.UtcNow - start < TimeSpan.FromSeconds(3) && game.Did.SequenceEqual(["Y", "panic"]), $"Y, then PANIC ({(DateTime.UtcNow - start).TotalMilliseconds:0} ms)");
+            await Task.Delay(1500);
+            check(game.Panics == 1 && game.Did.Count == 2, "only once");
+            game.Red = null;
+            await Task.Delay(4500);
+            game.Radio = true;
+            await Task.Delay(700);
+            game.Red = "You Died!";
+            check(await Soon(() => game.Panics == 2) && game.Did.SequenceEqual(["Y", "panic", "panic"]), "again next time, and no Y when the radio is out already");
+        }),
+        Play("other red words", new(), async (brain, _, _, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            await Task.Delay(700);
+            game.Red = "FIRE SALE";
+            check(await Soon(() => game.Did.Count == 2), "looks") ;
+            await Task.Delay(1500);
+            check(game.Panics == 0 && !game.Radio && game.Did.SequenceEqual(["Y", "Y"]), "no PANIC, the radio is put back, and it isn't fooled twice");
+        }),
+        Play("PANIC during an update", new() { Cars = [.. twenty] }, async (brain, host, _, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            brain.Handle("bolo update");
+            await Soon(() => brain.Shown.Count > 8);
+            game.Red = "You Died!";
+            check(await Soon(() => game.Panics == 1), "PANIC goes first");
+            await Task.Delay(1500);
+            check(!host.Shown.Any(s => s.StartsWith("BOLOS UPDATED")) && !game.Did.Any(d => d.StartsWith("MISSED")), "the update stops");
+        }),
+        Play("say stop", new() { Cars = [.. twenty] }, async (brain, host, _, check) =>
+        {
+            brain.Handle("bolo update");
+            await Soon(() => brain.Shown.Count > 8);
+            brain.Handle("stop");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("UPDATE STOPPED")), 6) && brain.Shown.Count < 20, "stops");
+        }),
+        Play("Stop button", new() { Cars = [.. five] }, async (brain, host, _, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            brain.Handle("traffic stop");
+            await Task.Delay(300);
+            brain.Stopped();
+            game.OnRoad = "QQQ-555"; game.Red = "You Died!"; game.Tablet = true;
+            await Task.Delay(2500);
+            check(game.Did.IsEmpty && brain.Shown.Count == 0 && brain.Stop?.Plate is null, "nothing is read, pressed or clicked after it");
+        }),
+        Play("switched off", new() { Cars = [.. five], OnRoad = "QQQ-555", Red = "You Died!", Tablet = true }, async (brain, host, _, check) =>
+        {
+            brain.Handle("traffic stop");
+            brain.Handle("bolo update");
+            await Task.Delay(2500);
+            check(host.Typed.SequenceEqual(["[R] Traffic stop"]) && ((PretendGame)brain.Playing!).Did.IsEmpty && brain.Shown.Count == 0, "never looks, presses or clicks");
+        }, new() { ReadScreen = false }),
+        Play("another window", new() { Cars = [.. five], Red = "You Died!", Tablet = true, Front = false }, async (brain, host, _, check) =>
+        {
+            brain.Handle("traffic stop");
+            await Task.Delay(2000);
+            check(host.Typed.Count == 1 && ((PretendGame)brain.Playing!).Did.IsEmpty && brain.Shown.Count == 0, "typing works, the rest waits for the game");
+        }),
+        Play("busy hands", new() { Cars = [.. five], Busy = true }, async (brain, host, _, check) =>
+        {
+            brain.Handle("bolo update");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("TRY AGAIN")), 12) && ((PretendGame)brain.Playing!).Did.IsEmpty, "never grabs the mouse while you drive");
+        }));
+    foreach (var (ok, name) in results) Check(ok, name);
+    Console.WriteLine($"pretend game: {results.Count(r => r.Ok)} of {results.Count} checks good");
+
+    Check(Reading.Join([("Falcon", new(0, 0, 50, 10)), ("Stallion", new(54, 0, 60, 10)), ("ABC", new(200, 0, 25, 10)), ("-", new(225.5, 4, 4, 3)), ("123", new(230, 0, 25, 10))]).Select(t => t.S).SequenceEqual(["Falcon Stallion", "ABC-123"]), "words become columns");
+    var lean = new Picture(80, 40, new byte[80 * 40 * 4]).Zoomed(new(2, 1.3, 18), out var undo);
+    var middle = undo(new(lean.W / 2.0, lean.H / 2.0));
+    Check(Math.Abs(middle.X - 40) < 1 && Math.Abs(middle.Y - 20) < 1, "a turned picture keeps its middle");
+}
 Console.WriteLine(bad == 0 ? $"all good: {phrases} phrases, same answers as the Mac version" : $"{bad} wrong of {phrases}");
 return bad == 0 ? 0 : 1;
 
@@ -86,7 +234,8 @@ sealed class Pretend : IHost
     public List<string> Typed { get; } = [];
     public bool Resting { get; private set; }
     public bool AppInFront { get; set; }
-    public void Show(string title, string text, Mood mood, double seconds) { }
+    public List<string> Shown { get; } = [];
+    public void Show(string title, string text, Mood mood, double seconds) => Shown.Add(title + ": " + text);
     public void Rest(string title, string text) => Resting = true;
     public void EndRest() => Resting = false;
     public void Hide() { }

@@ -32,6 +32,7 @@ public sealed class TrafficStop(string place)
     public DateTime Start { get; } = DateTime.Now;
     public string Place { get; set; } = place;               // "northbound on Rockport Rd", or "" when unknown
     public string? Plate { get; set; }
+    public bool PlateFixed { get; set; }                     // you read it out, so the screen doesn't change it
     public string? Car { get; set; }
     public bool CarSure { get; set; }                        // only a name that's certain gets typed
     public Bolo Bolo { get; set; }
@@ -44,7 +45,7 @@ public static class Stops
     /// The list on the panel.
     public static readonly (string Say, string What)[] Help =
     [
-        ("Run plate", "then read it out"), ("Code 4", "all good"), ("More units", "call for help"),
+        ("Run plate", "is it wanted?"), ("Check BOLO", "checks again"), ("Code 4", "all good"), ("More units", "call for help"),
         ("Suspect fleeing", "they took off"), ("One in custody", "arrested"), ("Clear", "ends the stop"),
     ];
 
@@ -85,6 +86,9 @@ public static class Stops
         };
         return text is null ? null : (Commands.Tag(radioTag) + text).Keep(CanType);
     }
+
+    /// The message that starts a stop, with the plate at the end.
+    public static string WithPlate(string message, string? plate) => plate is null ? message : message + ", plate " + plate.Keep(CanType);
 
     /// The place in a message that starts a stop. Null when it isn't one.
     public static string? PlaceIn(string message) => Match(@"^(\[[^\]]*\] )?(Dispatch, )?traffic stop\b[, ]*", message)?.After(message);

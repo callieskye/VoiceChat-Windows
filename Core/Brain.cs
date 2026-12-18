@@ -16,7 +16,7 @@ public interface IHost
 }
 
 /// Decides what happens with everything you say. Used from one thread only.
-public sealed class Brain(Settings settings, IHost host)
+public sealed partial class Brain(Settings settings, IHost host, IGame? game = null, Action<string>? log = null)
 {
     public string Status { get; private set; } = "Press Start, then click into your game.";
     public string Heard { get; private set; } = "";
@@ -35,12 +35,15 @@ public sealed class Brain(Settings settings, IHost host)
     public void Started()
     {
         Status = "Listening. Click into your game and talk.";
+        On = true;
         host.Show("LISTENING", "Say “dispatch”, then your command.", Mood.Done, 4);
         host.Changed();
     }
 
     public void Stopped(string why = "Stopped.")
     {
+        On = false;
+        cancel = true;
         EndWait();
         host.Hide();
         Status = why;
@@ -67,6 +70,7 @@ public sealed class Brain(Settings settings, IHost host)
 
     private void Do(string phrase)
     {
+        if (updating && Commands.IsStopUpdate(phrase)) { cancel = true; return; }
         bool wasWaiting = WaitingForCommand;
         var numbered = Numbered;
         var (act, waiting) = Commands.Hear(phrase, wasWaiting, s =>
@@ -111,22 +115,23 @@ public sealed class Brain(Settings settings, IHost host)
                 ClearPlates();
                 Tell("LIST CLEARED", "All saved plates are gone.", Mood.Done, 3);
                 break;
-            case Act.ScanScreen or Act.UpdateBolos:
-                Tell("NOT ON WINDOWS YET", "Reading the game's BOLO list is coming later.", Mood.Problem, 4);
+            case Act.ScanScreen:
+                if (CanSee()) askedToScan = true;
+                break;
+            case Act.UpdateBolos:
+                if (CanSee()) Go(UpdateBolos());
                 break;
             case Act.DuringStop said:
-                if (InGame(phrase)) During(said.Command);
+                if (InGame(phrase)) Go(During(said.Command));
                 break;
             case Act.TypeHere here:
                 if (!InGame(here.Message, wasWaiting)) break;
-                var place = new Place(Heading: here.Heading);
-                BeginStop(place.Words ?? "");
-                Send(place.AddedTo(here.Message));
+                Go(StartStop(here.Message, null, here.Heading));
                 break;
             case Act.Type type:
                 if (!InGame(type.Message, wasWaiting)) break;
-                if (Stops.PlaceIn(type.Message) is { } at) BeginStop(at);
-                Send(type.Message);
+                if (Stops.PlaceIn(type.Message) is { } at) Go(StartStop(type.Message, at, null));
+                else Send(type.Message);
                 break;
         }
     }
@@ -166,11 +171,14 @@ public sealed class Brain(Settings settings, IHost host)
         if (same.Count == 0) same.Add(new Car(plate));
         settings.Cars = [.. settings.Cars.Except(same), .. same];
         settings.Waiting = [.. settings.Waiting.Except(same), .. same];
+        foreach (var old in dismissed.Keys.Where(c => Car.Key(c.Plate) == plate).ToList()) dismissed.Remove(old);
         Tell("PLATE SAVED", plate, Mood.Done, 4, $"Saved plate {plate}.");
     }
 
     public void Delete(Car car)
     {
+        dismissed[car] = DateTime.UtcNow;
+        sync.Drop(car.Id);
         settings.Cars.Remove(car);
         settings.Waiting.Remove(car);
         host.Changed();
@@ -178,54 +186,11 @@ public sealed class Brain(Settings settings, IHost host)
 
     public void ClearPlates()
     {
+        foreach (var car in settings.Cars) dismissed[car] = DateTime.UtcNow;
+        sync = new();
         settings.Cars = [];
         settings.Waiting = [];
         host.Changed();
-    }
-
-    // Traffic stops
-
-    private void BeginStop(string place)
-    {
-        Stop = new TrafficStop(place);
-        Note("Stop started" + (place.Length == 0 ? "" : ", " + place));
-    }
-
-    public void EndStop()
-    {
-        Stop = null;
-        host.Changed();
-    }
-
-    private void Note(string text) => Stop?.Log.Add((DateTime.Now, text));
-
-    private void During(StopCommand said)
-    {
-        if (Stop is not { } stop) return;
-        switch (said.Kind)
-        {
-            case StopKind.RunPlate when said.Plate is { } plate:
-                var known = Numbered.FirstOrDefault(c => Car.Key(c.Plate) == Car.Key(plate));
-                stop.Plate = known?.Plate ?? plate;
-                stop.Car = known?.Vehicle is { Length: > 0 } name ? name : null;
-                stop.CarSure = stop.Car is not null;
-                stop.Bolo = known is null ? Bolo.None : Bolo.Check;
-                Note($"Plate {stop.Plate}" + (known is null ? "" : " is on your saved list"));
-                Tell("PLATE ADDED", stop.Plate, Mood.Done, 3, $"Plate {stop.Plate} is on this stop. Check it on the MDT.");
-                return;
-            case StopKind.RunPlate:
-                Tell("READ THE PLATE OUT", "Like: run plate, A B C 1 2 3.", Mood.Problem, 4);
-                return;
-            case StopKind.CheckBolo:
-                Tell("NOT ON WINDOWS YET", "Press 0 and check the list yourself.", Mood.Problem, 4);
-                return;
-            case StopKind.Fleeing: stop.Fleeing = true; break;
-            case StopKind.CodeFour or StopKind.Custody: stop.Fleeing = false; break;
-        }
-        if (Stops.Message(said, stop, new Place(), settings.RadioTag) is not { } message) return;
-        Send(message);
-        Note(message[Commands.Tag(settings.RadioTag).Length..]);
-        if (said.Kind == StopKind.Clear) Stop = null;
     }
 
     // Typing

@@ -6,15 +6,15 @@ using System.Windows.Threading;
 
 namespace VoiceChat;
 
-internal enum Spot { Top, Left, Right }
+internal enum Corner { Top, Left, Right }
 
 /// A small panel over the game. Clicks go through it and it never takes the keyboard.
 internal sealed class Overlay : Window
 {
     private const double Gap = 24;
-    private readonly Spot spot;
+    private readonly Corner spot;
 
-    public Overlay(Spot spot)
+    public Overlay(Corner spot)
     {
         this.spot = spot;
         Title = "VoiceChat overlay";
@@ -38,6 +38,8 @@ internal sealed class Overlay : Window
         const nint clicksGoThrough = 0x20, noTaskbar = 0x80, neverActive = 0x08000000;
         var window = new WindowInteropHelper(this).Handle;
         Native.SetWindowLongPtr(window, style, Native.GetWindowLongPtr(window, style) | clicksGoThrough | noTaskbar | neverActive);
+        // The app reads the game's screen: its own popups must not be in that picture. They're not in screenshots or recordings either.
+        Native.SetWindowDisplayAffinity(window, 0x11);
     }
 
     /// Null hides it.
@@ -59,11 +61,11 @@ internal sealed class Overlay : Window
     private void Place()
     {
         var screen = SystemParameters.WorkArea;
-        Left = spot switch { Spot.Left => screen.Left + Gap, Spot.Right => screen.Right - ActualWidth - Gap, _ => screen.Left + (screen.Width - ActualWidth) / 2 };
+        Left = spot switch { Corner.Left => screen.Left + Gap, Corner.Right => screen.Right - ActualWidth - Gap, _ => screen.Left + (screen.Width - ActualWidth) / 2 };
         Top = spot switch
         {
-            Spot.Left => screen.Top + screen.Height * 0.22,
-            Spot.Right => Math.Max(screen.Top + Gap, Math.Min(screen.Top + (screen.Height - ActualHeight) / 2, screen.Bottom - screen.Height * 0.25 - ActualHeight)),
+            Corner.Left => screen.Top + screen.Height * 0.22,
+            Corner.Right => Math.Max(screen.Top + Gap, Math.Min(screen.Top + (screen.Height - ActualHeight) / 2, screen.Bottom - screen.Height * 0.25 - ActualHeight)),
             _ => screen.Top + Gap,
         };
     }
@@ -72,7 +74,7 @@ internal sealed class Overlay : Window
 /// The banner at the top. One that rests comes back whenever nothing else is showing.
 internal sealed class Banner
 {
-    private readonly Overlay overlay = new(Spot.Top);
+    private readonly Overlay overlay = new(Corner.Top);
     private readonly DispatcherTimer timer = new();
     private (string Title, string Text)? resting;
 
@@ -177,7 +179,14 @@ internal static class Looks
             stop.Place.Length == 0 ? null : Words(Phrase.Capital(stop.Place), 13),
             stop.Plate is { } plate ? Plate(plate, 44) : Words("No plate yet", 18, Soft, bold: true),
             stop.Car is { } car ? Words(car, 13) : null,
-            stop.Bolo == Bolo.Check ? Words("On your saved list, but that can be old. Press 0 and check.", 11, Orange) : null,
+            stop.Bolo switch
+            {
+                Bolo.Check => Words("On your saved list, but that can be old. Say “check BOLO”.", 11, Orange),
+                Bolo.Checking => Words("Checking the game's list…", 13, Blue, bold: true),
+                Bolo.Wanted => Words("WANTED", 18, Red, bold: true),
+                Bolo.Clear => Words("Not wanted", 15, Green, bold: true),
+                _ => null,
+            },
         };
         rows.AddRange(stop.Log.TakeLast(5).Select(line => Words($"{line.Time:t}  {line.Text}", 11, Soft)));
         rows.Add(Words("YOU CAN SAY", 12, Yellow, bold: true));

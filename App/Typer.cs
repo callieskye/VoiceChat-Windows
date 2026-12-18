@@ -7,23 +7,30 @@ namespace VoiceChat;
 internal sealed class Typer
 {
     private const ushort ShiftScan = 0x2A, EnterScan = 0x1C;
-    private readonly BlockingCollection<(string Message, ChatOpener Opener, bool Enter)> queue = [];
+    private readonly BlockingCollection<Action> queue = [];
 
     /// Called from another thread when Windows didn't let a key through, or you left the game.
     public event Action<string>? Problem;
 
     public Typer() => new Thread(Work) { IsBackground = true, Name = "typer" }.Start();
 
-    public void Send(string message, ChatOpener opener, bool enter) => queue.Add((message, opener, enter));
+    public void Send(string message, ChatOpener opener, bool enter) => Do(() => TypeOut(message, opener, enter));
+
+    /// Clicks and single keys wait their turn here too, so nothing ever happens in the middle of a message.
+    public void Do(Action job) => queue.Add(job);
 
     private void Work()
     {
-        foreach (var (message, opener, enter) in queue.GetConsumingEnumerable())
+        foreach (var job in queue.GetConsumingEnumerable())
         {
-            try { TypeOut(message, opener, enter); }
+            try { job(); }
             catch (Stopped e) { Problem?.Invoke(e.Message); }
         }
     }
+
+    public static void Tap(ushort scan) => Tap(Scan(scan));
+
+    public static void Post(Native.MouseInput mouse) => Post(new Native.Input { Type = Native.Mouse, Data = new() { Mouse = mouse } });
 
     private sealed class Stopped(string why) : Exception(why);
 
@@ -79,7 +86,12 @@ internal sealed class Typer
     private static void Post(Native.KeyInput key, bool up)
     {
         if (up) key.Flags |= Native.KeyUp;
-        Native.Input[] one = [new() { Type = Native.Keyboard, Data = new() { Key = key } }];
+        Post(new Native.Input { Type = Native.Keyboard, Data = new() { Key = key } });
+    }
+
+    private static void Post(Native.Input input)
+    {
+        Native.Input[] one = [input];
         if (Native.SendInput(1, one, Marshal.SizeOf<Native.Input>()) != 1) throw new Stopped("Windows didn't let it type. Don't run the game as administrator.");
     }
 }

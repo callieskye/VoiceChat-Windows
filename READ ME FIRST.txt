@@ -21,8 +21,22 @@ THINGS TO SAY
                                 suspect fleeing, one in custody, clear
   never mind              cancels
 
-NOT IN THIS VERSION YET
-Reading plates and BOLOs off the screen, and the automatic PANIC button.
+  run plate               says if the car is on the game's BOLO list
+  bolo update             saves every car on the BOLO list
+
+WHAT IT DOES BY ITSELF IN THE GAME
+- Saves the cars when the BOLO list is open.
+- Adds the street and the plate to your traffic stops.
+- When you die, it presses Y and clicks PANIC.
+You can turn these off in VoiceChat. When it opens the tablet, keep your hands
+off the mouse for a moment. Its popups don't show up in screenshots or
+recordings, so use your phone to show someone.
+
+THIS PART IS NEW
+Reading the screen and PANIC were only tested in a pretend game so far.
+If something goes wrong, press Stop, and send back this file:
+  %AppData%\VoiceChat\log.txt
+It has the plates, streets and times it read. No pictures and no voice.
 
 NOT WORKING?
 - It can't hear you: Settings > Privacy & security > Microphone, and turn on
@@ -30,9 +44,12 @@ NOT WORKING?
 - It says there's no English speech recognition: Settings > Time & language >
   Speech, and add English (United States).
 - It hears you but nothing gets typed: don't run Roblox as administrator.
+- It says Windows can't read text in English yet: Settings > Time & language >
+  Language, and add English (United States).
 - It crashed: send back the file it names.
 
 GOOD TO KNOW
-It only listens and presses keys. It never touches Roblox's files or memory.
+It listens, looks at the game's picture, and uses the keys and mouse.
+It never touches Roblox's files or memory.
 Still, we can't promise Roblox is okay with it, so using it is your choice.
-Your voice stays on your PC. Settings are in %AppData%\VoiceChat.
+Your voice and the pictures of the game stay on your PC. Settings are in %AppData%\VoiceChat.
