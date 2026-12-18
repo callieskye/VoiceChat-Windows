@@ -16,6 +16,7 @@ public sealed record ScrollBar(double Start, double End)
 public sealed class BoloPanel
 {
     public List<Row> Rows { get; } = [];
+    public List<Spot> Spots { get; } = [];                   // the car's name in each row, where a click opens its page
     public bool Complete { get; set; } = true;               // false when a row was there but its plate couldn't be read
     public List<string> Unread { get; } = [];                // what those rows looked like, for the log
     public Box Area { get; set; }                            // the whole list
@@ -169,7 +170,9 @@ public static class BoloList
             if (worst >= 0.5 && vehicle.Length > 0 && plate is not null)
             {
                 var id = new Car(plate, vehicle).Id;
-                if (panel.Rows.All(r => new Car(r.Plate, r.Vehicle).Id != id)) panel.Rows.Add(new(plate, vehicle, worst >= 0.99 && vehicle.All(char.IsAscii)));
+                if (panel.Rows.Any(r => new Car(r.Plate, r.Vehicle).Id == id)) continue;
+                panel.Rows.Add(new(plate, vehicle, worst >= 0.99 && vehicle.All(char.IsAscii)));
+                panel.Spots.Add(new(header.MidX - unit * 0.35, line.Average(t => t.Box.MidY)));
             }
             else
             {
@@ -264,6 +267,13 @@ public static class BoloList
         return new(close.X - 9.09 * u, close.Y + 0.5 * u);
     }
 
+    /// The yellow "< Back" button on a car's page.
+    public static Box BackButton(Spot close, Box header)
+    {
+        double u = (header.MidY - close.Y) / 3.04;
+        return new Box(close.X - 8.61 * u, close.Y - 0.07 * u, 0.4 * u, 0.14 * u).Whole();
+    }
+
     /// The yellow SUBMIT button on the tablet's "Database Login" page, which the game fills in by itself. Null unless the title and the button are both there.
     public static Spot? LoginButton(Picture image, List<ScreenText> texts)
     {
@@ -273,7 +283,7 @@ public static class BoloList
     }
 
     /// Mostly yellow, with some dark letters.
-    private static bool IsYellow(Picture p)
+    public static bool IsYellow(Picture p)
     {
         int yellow = 0;
         for (int y = 0; y < p.H; y++)

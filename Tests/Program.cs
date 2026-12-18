@@ -126,17 +126,69 @@ foreach (var want in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "mac-
             var game = (PretendGame)brain.Playing!;
             brain.Handle("bolo update");
             check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(twenty), "every car, in the game's order");
-            check(!game.Tablet && game.Did.SequenceEqual(["Zero", "X"]), "opened with 0, closed with the X, nothing else clicked");
+            check(!game.Tablet && game.Did.SequenceEqual(["Zero", .. twenty.SelectMany(c => new[] { c.Plate, "back" }), "X"]), "opens every car once, in order, and closes the tablet");
+            check(twenty.All(c => brain.Details(c) is { Color: "Blue", Car: not null, CarSpan: > 0, Suspect: not null }), "a colour, a car and a suspect for each one");
+            game.Did.Clear();
             game.Cars.RemoveAt(11); game.Cars.RemoveAt(0);
             host.Shown.Clear();
             brain.Handle("bolo update");
             check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(game.Cars) && host.Typed.Count == 0, "cars that left the game's list go away");
+            check(game.Did.SequenceEqual(["Zero", "X"]), "cars it just saw aren't opened again");
         }),
         Play("login page", new() { Cars = [.. five], Login = true }, async (brain, host, _, check) =>
         {
             brain.Handle("bolo update");
-            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(five) && ((PretendGame)brain.Playing!).Did.SequenceEqual(["Zero", "submit", "X"]), "clicks SUBMIT, then carries on");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(five) && ((PretendGame)brain.Playing!).Did.SequenceEqual(["Zero", "submit", .. five.SelectMany(c => new[] { c.Plate, "back" }), "X"]), "clicks SUBMIT, then carries on");
         }),
+        Play("repainted", new() { Cars = [.. five] }, async (brain, host, saved, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            brain.Handle("bolo update");
+            await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED")));
+            game.Colors[five[2].Plate] = "Pink"; game.Did.Clear(); host.Shown.Clear();
+            brain.Handle("bolo update all");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && game.Did.Count == 12 && brain.Details(five[2])?.Color == "Pink", "“all” opens every car and sees the new colour");
+            brain.Handle("bolo 3");
+            check(await Soon(() => host.Typed.Count == 1) && host.Typed[0] == $"[R] All units, BOLO: Pink {five[2].Vehicle}, plate {five[2].Plate}. Driver wanted.", "the colour goes in the message");
+            foreach (var (id, d) in saved.Details.ToList()) saved.Details[id] = d with { Checked = DateTime.UtcNow.AddMinutes(-11) };
+            game.Colors[five[4].Plate] = "Green"; game.Did.Clear(); host.Shown.Clear();
+            brain.Handle("bolo update");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Details(five[4])?.Color == "Green", "colours are checked again after 10 minutes");
+        }),
+        Play("pages that don't open", new() { Cars = [.. twenty], NoPages = true }, async (brain, host, _, check) =>
+        {
+            brain.Handle("bolo update");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(twenty) && !((PretendGame)brain.Playing!).Tablet, "still saves the whole list");
+        }),
+        Play("no Back button", new() { Cars = [.. five], NoBack = true }, async (brain, host, _, check) =>
+        {
+            brain.Handle("bolo update");
+            var did = ((PretendGame)brain.Playing!).Did;
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && did.Count(d => d == "home") == 5 && !did.Any(d => d.StartsWith("MISSED")), "uses the house button");
+        }),
+        Play("gone when clicked", new() { Cars = [.. five], TakenOff = [five[1].Plate] }, async (brain, host, _, check) =>
+        {
+            brain.Handle("bolo update");
+            check(await Soon(() => host.Shown.Any(s => s.StartsWith("BOLOS UPDATED"))) && brain.Shown.SequenceEqual(five.Where(c => c != five[1])), "taken off, and the rest goes on");
+        }),
+        Play("you open a car", new() { Cars = [.. five], Tablet = true }, async (brain, host, saved, check) =>
+        {
+            var game = (PretendGame)brain.Playing!;
+            await Soon(() => brain.Shown.Count == 5);
+            game.OpenPage(five[3]);
+            check(await Soon(() => brain.Details(five[3]) is { Color: "Blue", Car: not null, Sharp: true }) && host.Asked.SequenceEqual(["sometester_1"]), "colour, car and one lookup on Roblox");
+            game.OpenPage(new("ZZZ-999", "Falcon Stallion 2099"));
+            await Task.Delay(1500);
+            check(saved.Details.Count == 1 && brain.Shown.Count == 5 && game.Did.IsEmpty, "cars that aren't wanted are left alone, and it never clicks");
+            check(!System.Text.Json.JsonSerializer.Serialize(saved).Contains("tester", StringComparison.OrdinalIgnoreCase), "the owner's name isn't saved");
+        }),
+        Play("no Roblox lookups", new() { Cars = [.. five], Tablet = true }, async (brain, host, _, check) =>
+        {
+            await Soon(() => brain.Shown.Count == 5);
+            ((PretendGame)brain.Playing!).OpenPage(five[0]);
+            await Soon(() => brain.Details(five[0])?.Suspect is not null);
+            check(host.Asked.Count == 0 && brain.Details(five[0]) is { Sharp: false, Suspect: not null }, "switched off: only the small picture off the screen");
+        }, new() { Avatars = false }),
         Play("you open the list", new() { Cars = [.. five] }, async (brain, host, _, check) =>
         {
             var game = (PretendGame)brain.Playing!;
@@ -234,6 +286,9 @@ sealed class Pretend : IHost
     public List<string> Typed { get; } = [];
     public bool Resting { get; private set; }
     public bool AppInFront { get; set; }
+    public List<string> Asked { get; } = [];
+    public string? SavePicture(Picture picture, string name) => name + ".png";
+    public async Task<string?> SaveAvatar(RecordPage page, string name) { Asked.Add(page.Username ?? "?"); await Task.Delay(100); return name + ".png"; }
     public List<string> Shown { get; } = [];
     public void Show(string title, string text, Mood mood, double seconds) => Shown.Add(title + ": " + text);
     public void Rest(string title, string text) => Resting = true;

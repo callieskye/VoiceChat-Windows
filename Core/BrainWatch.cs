@@ -5,7 +5,7 @@ namespace VoiceChat;
 public sealed partial class Brain
 {
     private readonly Eyes? eyes = game is null ? null : new(game, log ?? (_ => { }));
-    private PlateSync sync = new(settings.Cars, settings.FromGame);
+    private PlateSync sync = new(settings.Cars, settings.FromGame, settings.Confirmed);
     private readonly Dictionary<Car, DateTime> dismissed = [];               // cars you deleted while the game still lists them
     private readonly Dictionary<string, DateTime> calledGone = [];           // cars that were called out, then left the list
     private bool askedToScan, updating, checking, scrolling, cancel;
@@ -51,6 +51,8 @@ public sealed partial class Brain
     public void Watch()
     {
         if (eyes is null) return;
+        // Colours and pictures of cars that left earlier aren't needed anymore.
+        foreach (var id in settings.Details.Keys.Except(settings.Cars.Select(c => c.Id)).ToList()) settings.Details.Remove(id);
         Go(Loop(LookOnce));
         Go(Loop(WatchForDeath));
         Go(Loop(async () =>                                  // remember the street while you drive
@@ -79,8 +81,14 @@ public sealed partial class Brain
         if (!Seeing) { askedToScan = false; return 0.3; }
         bool asked = askedToScan;
         askedToScan = false;
-        var panel = await eyes!.List(thorough: asked || checking);
+        var (panel, page) = await eyes!.Tablet(thorough: asked || checking);
         if (!Seeing) return 0.3;                             // you pressed Stop or left the game in the meantime
+        if (page is not null)
+        {
+            Update(page);
+            return checking ? 0.01 : openPage?.SuspectDone == true ? 0.2 : 0.06;         // got it all: take it easier
+        }
+        openPage = null;
         Update(panel, asked);
         return panel is not null ? (checking ? 0.01 : 0.1) : checking ? 0.02 : 0.2;
     }
@@ -116,6 +124,7 @@ public sealed partial class Brain
             if (removed.Find(r => PlateSync.Misread(r, car)) is { } old)
             {
                 renamed[car] = old;
+                if (Details(old) is { } kept) settings.Details.TryAdd(car.Id, kept);
                 if (calledGone.TryGetValue(old.Id, out var when)) calledGone[car.Id] = when;
             }
         added = added.Where(c => !renamed.ContainsKey(c)).ToList();
@@ -261,46 +270,6 @@ public sealed partial class Brain
             if (game!.HandsBusy || !game.InFront) since = DateTime.UtcNow;
             return DateTime.UtcNow - since > TimeSpan.FromSeconds(still) || over();
         });
-    }
-
-    /// "BOLO update": opens the tablet, goes through the whole list, and closes it again.
-    private async Task UpdateBolos()
-    {
-        if (checking) { Tell("ALREADY ON IT", "Say “stop” to cancel.", Mood.Hearing, 2); return; }
-        updating = checking = true;
-        cancel = false;
-        seenInUpdate.Clear();
-        try
-        {
-            host.Show("BOLO UPDATE", "Hands off the mouse. Say “stop” to cancel.", Mood.Hearing, 8);
-            if (!await HandsOff(6, 0.3, () => cancel)) { Tell("TRY AGAIN", "Let go of the keys and mouse first.", Mood.Problem, 4); return; }
-            var mouse = game!.Mouse;
-            var (shown, opened) = cancel ? (false, false) : await OpenList();
-            bool end = false;
-            if (shown)
-            {
-                await Until(1.2, () => eyes!.Steady >= 1);   // the tablet slides in: wait until it stops
-                await Until(1, () => listLook?.Bar is not null || AllShowing);
-                await ScrollToTop();
-                end = await WalkDown(() => false) && !cancel && game.InFront;
-                await Pause(0.3);
-            }
-            if (end)                                         // cars are only known to be gone after seeing all of the list
-            {
-                var old = settings.Cars.Where(c => sync.FromGame.Contains(c.Id) && !seenInUpdate.Any(s => s.Id == c.Id || PlateSync.Misread(s, c))).ToList();
-                KeepCalled(old);
-                foreach (var car in old) { sync.Drop(car.Id); settings.Cars.Remove(car); settings.Waiting.Remove(car); }
-                settings.FromGame = [.. sync.FromGame];
-                if (old.Count > 0) Log("REMOVED " + string.Join(", ", old.Select(c => c.Plate)));
-            }
-            if (opened && !cancel) { await CloseTablet(); if (mouse is { } was) game.MoveMouse(was); }
-            Log($"BOLO UPDATE: {(end ? "finished" : cancel ? "cancelled" : shown ? "didn't reach the end" : "list never showed")}, {seenInUpdate.Count} cars");
-            if (cancel) { if (On && !deathHandled) Tell("UPDATE STOPPED", "Say “BOLO update” to start again.", Mood.Done, 4); }
-            else if (!shown) Tell("COULDN'T OPEN THE LIST", "Press 0 and open Car BOLOs, then try again.", Mood.Problem, 5);
-            else if (!end) Tell("UPDATE DIDN'T FINISH", "Say “BOLO update” to try again.", Mood.Problem, 4);
-            else Tell("BOLOS UPDATED", settings.FromGame.Count switch { 0 => "The list is empty.", 1 => "1 car on the list.", var n => $"{n} cars on the list." }, Mood.Done, 5);
-        }
-        finally { updating = checking = scrolling = false; }
     }
 
     /// Opens the tablet with 0, finds the car on the game's list, and closes it with the X.

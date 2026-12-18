@@ -1,10 +1,11 @@
 namespace VoiceChat;
 
 /// Keeps our cars matching the game's BOLO list. Only cars that have been seen in the game's list are ever removed.
-public sealed class PlateSync(IEnumerable<Car>? cars = null, IEnumerable<string>? fromGame = null)
+public sealed class PlateSync(IEnumerable<Car>? cars = null, IEnumerable<string>? fromGame = null, IEnumerable<string>? confirmed = null)
 {
     public List<Car> Cars { get; set; } = [.. cars ?? []];
     public HashSet<string> FromGame { get; } = [.. fromGame ?? []];          // ids seen in the game's list
+    public HashSet<string> Confirmed { get; } = [.. confirmed ?? []];        // ids whose plate was read on the car's own page
     private Dictionary<string, int> streak = [];                             // looks in a row
     private readonly Dictionary<string, int> votes = [];                     // how often each was read
     private readonly Dictionary<string, DateTime> missing = [];              // when it was first not there
@@ -54,9 +55,10 @@ public sealed class PlateSync(IEnumerable<Car>? cars = null, IEnumerable<string>
             if (twin is not null)
             {
                 // Letters get cut off, not made up: a longer plate wins, and a shorter one never does. Otherwise whichever was read most often wins.
+                // The car's own page beats everything.
                 string fresh = Car.Key(car.Plate), old = Car.Key(twin.Plate);
                 bool longer = BoloList.IsCut(old, fresh), shorter = BoloList.IsCut(fresh, old);
-                if (!shorter && ((longer && ready) || (held >= 20 && fresh != old) || (held >= 2 && votes[id] > votes.GetValueOrDefault(twin.Id)))) Drop(twin.Id);
+                if (!Confirmed.Contains(twin.Id) && !shorter && ((longer && ready) || (held >= 20 && fresh != old) || (held >= 2 && votes[id] > votes.GetValueOrDefault(twin.Id)))) Drop(twin.Id);
                 else
                 {
                     Forget(id);                              // keep its votes, it may still win
@@ -147,6 +149,20 @@ public sealed class PlateSync(IEnumerable<Car>? cars = null, IEnumerable<string>
     {
         Forget(id);
         votes.Remove(id);
+        Confirmed.Remove(id);
+    }
+
+    /// The car's own page showed its real plate.
+    public void Confirm(Car old, Car real)
+    {
+        if (old != real && Cars.IndexOf(old) is >= 0 and var i)
+        {
+            bool game = FromGame.Contains(old.Id);
+            if (Cars.Any(c => c.Id == real.Id)) Cars.RemoveAt(i); else Cars[i] = real;
+            Drop(old.Id);
+            if (game) FromGame.Add(real.Id);
+        }
+        Confirmed.Add(real.Id);
     }
 
     private void Forget(string id)

@@ -10,6 +10,9 @@ public sealed class Settings
     public List<Car> Cars { get; set; } = [];
     public List<Car> Waiting { get; set; } = [];             // not called out yet
     public List<string> FromGame { get; set; } = [];         // cars that came off the game's list, by id
+    public List<string> Confirmed { get; set; } = [];        // cars whose plate was read on their own page
+    public Dictionary<string, CarDetails> Details { get; set; } = [];        // by car
+    public bool Avatars { get; set; } = true;
     public bool ReadScreen { get; set; } = true;
     public bool AutoBolo { get; set; } = true;
     public bool AutoPanic { get; set; } = true;
@@ -29,7 +32,7 @@ public sealed class Settings
         try
         {
             var read = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new();
-            read.Cars ??= []; read.Waiting ??= []; read.FromGame ??= []; read.Triggers ??= ""; read.Phrases ??= ""; read.RadioTag ??= "[R]";
+            read.Cars ??= []; read.Waiting ??= []; read.FromGame ??= []; read.Confirmed ??= []; read.Details ??= []; read.Triggers ??= ""; read.Phrases ??= ""; read.RadioTag ??= "[R]";
             return read;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }

@@ -103,7 +103,8 @@ internal static class Looks
 {
     private static SolidColorBrush Paint(byte r, byte g, byte b) { var p = new SolidColorBrush(Color.FromRgb(r, g, b)); p.Freeze(); return p; }
     private static readonly Brush Blue = Paint(64, 156, 255), Green = Paint(60, 210, 100), Orange = Paint(255, 159, 10), Yellow = Paint(255, 204, 0),
-        Red = Paint(255, 69, 58), Soft = Paint(190, 190, 190), PlateBlue = Paint(20, 64, 148), PlateWhite = Paint(247, 247, 247), Ink = Paint(15, 15, 15);
+        Red = Paint(255, 69, 58), Soft = Paint(190, 190, 190), PlateBlue = Paint(20, 64, 148), PlateWhite = Paint(247, 247, 247), Ink = Paint(15, 15, 15),
+        Gray = Paint(150, 150, 150), Sky = Paint(126, 172, 194), Night = Paint(20, 26, 41), PhotoBack = Paint(204, 204, 204);
 
     internal static TextBlock Words(string text, double size, Brush? color = null, bool bold = false) => new()
     {
@@ -157,17 +158,65 @@ internal static class Looks
         };
     }
 
-    public static UIElement? Plates(List<Car> cars)
+    /// Every row has the same boxes: the suspect on the left; the plate, the car's name and the car on the right.
+    public static UIElement? Plates(List<Car> cars, Func<Car, CarDetails?> details)
     {
         if (cars.Count == 0) return null;
+        var top = cars.Take(10).Select(c => (Car: c, More: details(c))).ToList();
+        bool pictures = top.Any(t => t.More?.Suspect is not null || t.More?.Car is not null);
+        // Big pictures, but smaller ones when a long list wouldn't fit on the screen.
+        double tall = Math.Clamp((SystemParameters.WorkArea.Height * 0.75 - 70) / top.Count - 6, 60, 154);
+        double plate = pictures ? Math.Clamp(tall * 0.29, 22, 44) : 40, wide = 33 + plate * 2.75;
         var rows = new List<UIElement?> { Words("SAVED PLATES", 12, Yellow, bold: true) };
-        foreach (var (place, car) in cars.Take(10).Index())
+        foreach (var (place, (car, more)) in top.Index())
         {
-            rows.Add(Stack(Orientation.Horizontal, 7, Badge($"{place + 1}", Yellow), Plate(car.Plate, 40)));
-            if (car.Vehicle.Length > 0) rows.Add(Words(car.Vehicle, 11, Soft));
+            var number = Badge($"{place + 1}", Yellow);      // say "BOLO 1" for this one
+            number.Width = 26;
+            number.Padding = new Thickness(0, 2, 0, 2);
+            ((TextBlock)number.Child).TextAlignment = TextAlignment.Center;
+            var name = OneLine(car.Vehicle, 11, Soft);
+            (name.Width, name.Height) = (wide, 14);
+            var right = Stack(Orientation.Vertical, 3, Stack(Orientation.Horizontal, 7, number, Plate(car.Plate, plate)),
+                pictures || car.Vehicle.Length > 0 ? name : null, pictures ? CarBox(more, wide, Math.Max(18, tall - plate - 20)) : null);
+            rows.Add(pictures ? Stack(Orientation.Horizontal, 10, Suspect(more, tall), right) : right);
         }
         if (cars.Count > 10) rows.Add(Words($"+{cars.Count - 10} more", 12, Soft));
         return Stack(Orientation.Vertical, 6, [.. rows]);
+    }
+
+    /// Shrinks to fit instead of wrapping.
+    private static Viewbox OneLine(string text, double size, Brush color, bool bold = false) => new()
+    {
+        Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left,
+        Child = new TextBlock { Text = text, FontSize = size, Foreground = color, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal },
+    };
+
+    private static Image? Photo(string? path, Thickness margin)
+    {
+        if (Pictures.Load(path) is not { } image) return null;
+        var photo = new Image { Source = image, Stretch = Stretch.Uniform, Margin = margin };
+        RenderOptions.SetBitmapScalingMode(photo, BitmapScalingMode.HighQuality);
+        return photo;
+    }
+
+    private static TextBlock Missing(double size, Brush color) => new() { Text = "?", FontSize = size, FontWeight = FontWeights.Bold, Foreground = color, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+
+    private static Border Suspect(CarDetails? more, double tall) => new()
+    {
+        Width = tall * 0.62, Height = tall, CornerRadius = new CornerRadius(6), Background = PhotoBack,
+        Child = (UIElement?)Photo(more?.Suspect, new Thickness(4)) ?? Missing(tall * 0.35, Gray),
+    };
+
+    /// The car on the game's light blue, with its colour in the same size letters on every row.
+    private static Border CarBox(CarDetails? more, double wide, double height)
+    {
+        double strip = Math.Clamp(height * 0.25, 12, 19);
+        var color = OneLine(more?.Color is { Length: > 0 } known ? known : "Not checked yet", strip * 0.72, more?.Color is { Length: > 0 } ? Brushes.White : Soft, bold: true);
+        color.HorizontalAlignment = HorizontalAlignment.Center;
+        var bottom = new Border { Background = Night, Height = strip, CornerRadius = new CornerRadius(0, 0, 6, 6), Padding = new Thickness(4, 0, 4, 0), Child = color };
+        DockPanel.SetDock(bottom, Dock.Bottom);
+        var car = new Border { Background = Sky, CornerRadius = new CornerRadius(6, 6, 0, 0), Child = (UIElement?)Photo(more?.Car, new Thickness(2, 0, 2, 0)) ?? Missing((height - strip) * 0.5, Brushes.White) };
+        return new Border { Width = wide, Height = height, Child = new DockPanel { Children = { bottom, car } } };
     }
 
     public static UIElement? StopPanel(TrafficStop? stop)

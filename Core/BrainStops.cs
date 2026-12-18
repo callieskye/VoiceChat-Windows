@@ -135,7 +135,7 @@ public sealed partial class Brain
         if (Stop is not { } stop || (stop.Plate is { } old && Car.Key(old) == Car.Key(plate))) return;
         var known = Numbered.FirstOrDefault(c => Car.Key(c.Plate) == Car.Key(plate));
         stop.Plate = known?.Plate ?? plate;
-        stop.Car = known?.Vehicle is { Length: > 0 } name ? name : null;                 // a different plate is a different car
+        stop.Car = known?.Vehicle is { Length: > 0 } ? Described(known).Vehicle : null;                 // a different plate is a different car
         stop.CarSure = stop.Car is not null;
         stop.Bolo = known is null ? Bolo.None : Bolo.Check;
         notThere = 0;

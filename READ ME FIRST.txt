@@ -22,7 +22,9 @@ THINGS TO SAY
   never mind              cancels
 
   run plate               says if the car is on the game's BOLO list
-  bolo update             saves every car on the BOLO list
+  bolo update             opens each new car on the BOLO list, and saves its
+                          color, its picture and the suspect
+  bolo update all         the same, for every car
 
 WHAT IT DOES BY ITSELF IN THE GAME
 - Saves the cars when the BOLO list is open.
@@ -33,10 +35,11 @@ off the mouse for a moment. Its popups don't show up in screenshots or
 recordings, so use your phone to show someone.
 
 THIS PART IS NEW
-Reading the screen and PANIC were only tested in a pretend game so far.
+Reading the screen, the pictures and PANIC were only tested in a pretend game so far.
 If something goes wrong, press Stop, and send back this file:
   %AppData%\VoiceChat\log.txt
-It has the plates, streets and times it read. No pictures and no voice.
+It has the plates, streets and times it read. No pictures, no voice
+and no usernames.
 
 NOT WORKING?
 - It can't hear you: Settings > Privacy & security > Microphone, and turn on
@@ -52,4 +55,7 @@ GOOD TO KNOW
 It listens, looks at the game's picture, and uses the keys and mouse.
 It never touches Roblox's files or memory.
 Still, we can't promise Roblox is okay with it, so using it is your choice.
-Your voice and the pictures of the game stay on your PC. Settings are in %AppData%\VoiceChat.
+Your voice and the pictures of the game stay on your PC. The cars and suspects
+are saved in Pictures\VoiceChat Suspects. Settings are in %AppData%\VoiceChat.
+To get a suspect's picture it asks Roblox for their public avatar, using the
+username on the car's page. No login. You can turn that off in VoiceChat.

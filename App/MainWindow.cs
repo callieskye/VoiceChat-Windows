@@ -94,6 +94,8 @@ internal sealed class MainWindow : Window, IHost
     void IHost.Hide() => banner.Hide();
     public void Say(string text) => voice.Say(text);
     public void Type(string message) => typer.Send(message, settings.Opener, settings.PressEnter);
+    public string? SavePicture(Picture picture, string name) => Pictures.Save(picture, name);
+    public Task<string?> SaveAvatar(RecordPage page, string name) => Pictures.SaveAvatar(page, name);
     public bool AppInFront => Native.OwnWindowInFront;
 
     private string? savedPlates;
@@ -110,11 +112,12 @@ internal sealed class MainWindow : Window, IHost
         stopPopup.Present(Looks.StopPanel(brain.Stop));
 
         // This also runs for every word you say: only touch the plates when they changed.
-        var now = string.Join('\n', brain.Numbered.Select(c => c.Id)) + "\n\n" + string.Join('\n', brain.Shown.Select(c => c.Id));
+        var now = string.Join('\n', brain.Numbered.Select(c => c.Id)) + "\n\n" + string.Join('\n', brain.Shown.Select(c => c.Id))
+            + "\n\n" + string.Join('\n', brain.Numbered.Select(c => brain.Details(c) is { } d ? $"{d.Color} {d.Suspect} {d.Sharp} {d.Car} {d.CarSpan}" : "-"));
         if (now == savedPlates) return;
         bool first = savedPlates is null;
         savedPlates = now;
-        platesPopup.Present(Looks.Plates(brain.Shown));
+        platesPopup.Present(Looks.Plates(brain.Shown, brain.Details));
         ListPlates();
         if (!first) Save();
     }
@@ -150,7 +153,9 @@ internal sealed class MainWindow : Window, IHost
             Tick("Read the game's screen (BOLO list, plates, streets)", settings.ReadScreen, v => settings.ReadScreen = v),
             Tick("Check if a stopped car is still wanted by itself (presses 0)", settings.AutoBolo, v => settings.AutoBolo = v),
             Tick("Hit PANIC on the radio when I die (presses Y)", settings.AutoPanic, v => settings.AutoPanic = v),
-            Small(Game.CanRead ? "Pictures of the game stay on this PC and are thrown away right after reading." : "Windows can't read text in English yet. Add English (United States) in Settings > Time & language > Language, then open VoiceChat again."));
+            Tick("Get the suspect's picture from Roblox", settings.Avatars, v => settings.Avatars = v),
+            Small("This one asks Roblox for the avatar, with the username on the car's page. No login, and the name isn't saved."),
+            Small(Game.CanRead ? "Pictures of the game stay on this PC. Only the cars and suspects are kept, in Pictures\\VoiceChat Suspects." : "Windows can't read text in English yet. Add English (United States) in Settings > Time & language > Language, then open VoiceChat again."));
         Line();
         Add(endStop, plates);
         return all;
@@ -184,7 +189,7 @@ internal sealed class MainWindow : Window, IHost
             var delete = new Button { Content = "Delete", Padding = new Thickness(8, 2, 8, 2) };
             delete.Click += (_, _) => brain.Delete(car);
             DockPanel.SetDock(delete, Dock.Right);
-            plates.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 0), Children = { delete, new TextBlock { Text = $"{place + 1}.  {car.Plate}  {car.Vehicle}", VerticalAlignment = VerticalAlignment.Center } } });
+            plates.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 0), Children = { delete, new TextBlock { Text = $"{place + 1}.  {car.Plate}  {brain.Details(car)?.Color} {car.Vehicle}", VerticalAlignment = VerticalAlignment.Center } } });
         }
         var clear = new Button { Content = "Clear all", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         clear.Click += (_, _) => brain.ClearPlates();

@@ -11,6 +11,8 @@ public interface IHost
     void Hide();
     void Say(string text);
     void Type(string message);
+    string? SavePicture(Picture picture, string name);       // where it was saved
+    Task<string?> SaveAvatar(RecordPage page, string name);  // the suspect's picture from Roblox
     bool AppInFront { get; }                                 // our own window has the keyboard, not the game
     void Changed();                                          // the status, the plates or the stop changed
 }
@@ -76,8 +78,8 @@ public sealed partial class Brain(Settings settings, IHost host, IGame? game = n
         var (act, waiting) = Commands.Hear(phrase, wasWaiting, s =>
             Stop is not null && Stops.Command(s) is { } said
                 ? new Act.DuringStop(said)
-                : Commands.Interpret(s, CommandWords, settings.RadioTag, settings.PoliceTalk, numbered.AsEnumerable().Reverse().ToList(),
-                                     Commands.ParsePhrases(settings.Phrases), numbered.FirstOrDefault(settings.Waiting.Contains)));
+                : Commands.Interpret(s, CommandWords, settings.RadioTag, settings.PoliceTalk, numbered.AsEnumerable().Reverse().Select(Described).ToList(),
+                                     Commands.ParsePhrases(settings.Phrases), numbered.FirstOrDefault(settings.Waiting.Contains) is { } next ? Described(next) : null));
         if (!waiting) EndWait();
         switch (act)
         {
@@ -118,8 +120,8 @@ public sealed partial class Brain(Settings settings, IHost host, IGame? game = n
             case Act.ScanScreen:
                 if (CanSee()) askedToScan = true;
                 break;
-            case Act.UpdateBolos:
-                if (CanSee()) Go(UpdateBolos());
+            case Act.UpdateBolos update:
+                if (CanSee()) Go(UpdateBolos(update.All));
                 break;
             case Act.DuringStop said:
                 if (InGame(phrase)) Go(During(said.Command));
@@ -179,6 +181,7 @@ public sealed partial class Brain(Settings settings, IHost host, IGame? game = n
     {
         dismissed[car] = DateTime.UtcNow;
         sync.Drop(car.Id);
+        settings.Details.Remove(car.Id);
         settings.Cars.Remove(car);
         settings.Waiting.Remove(car);
         host.Changed();
@@ -188,6 +191,9 @@ public sealed partial class Brain(Settings settings, IHost host, IGame? game = n
     {
         foreach (var car in settings.Cars) dismissed[car] = DateTime.UtcNow;
         sync = new();
+        settings.Details = [];
+        settings.FromGame = [];
+        settings.Confirmed = [];
         settings.Cars = [];
         settings.Waiting = [];
         host.Changed();

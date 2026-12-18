@@ -26,6 +26,9 @@ public interface IGame
 
 /// Finds things in the game's window. Once it has found the BOLO list it only looks at that spot, which is faster.
 /// Pictures are thrown away right after they're read.
+/// A car's page, and the pictures on it.
+public sealed record Record(RecordPage Page, Picture? Suspect, CarShot? Car);
+
 public sealed class Eyes(IGame game, Action<string> log)
 {
     private const double Tall = 1964;                        // the Mac screen everything was measured on
@@ -34,6 +37,9 @@ public sealed class Eyes(IGame game, Action<string> log)
     private Box? area, header;                               // where the list and the words "Car BOLOs" were last seen
     private Picture? lastPicture;
     private BoloPanel? lastPanel;
+    private Box? recordArea;                                 // where a car's page was last seen
+    private Picture? lastRecordPicture;
+    private Record? lastRecord;
     private DateTime lastSearch, lastDeathSearch;
     private double deathX = 0.5;                             // the message's middle, across the window
     private string lastNote = "";
@@ -65,7 +71,8 @@ public sealed class Eyes(IGame game, Action<string> log)
         {
             size = now;
             area = header = null;
-            lastPicture = null;
+            recordArea = null;
+            lastPicture = lastRecordPicture = null;
             PanicKnown = null;
         }
         return true;
@@ -75,24 +82,62 @@ public sealed class Eyes(IGame game, Action<string> log)
 
     // The BOLO list
 
-    /// The list if it's showing. `thorough` searches the whole window right away.
-    public async Task<BoloPanel?> List(bool thorough)
+    /// Where to click for each car on the list, by car.
+    public Dictionary<string, Spot> RowSpots { get; private set; } = [];
+
+    /// The list or a car's page, if one is showing. `thorough` searches the whole window right away.
+    public async Task<(BoloPanel? List, Record? Page)> Tablet(bool thorough)
     {
-        if (!Ready()) return null;
-        if (area is { } at && await LookAt(at) is { } panel) return panel;
+        if (!Ready()) return default;
+        if (area is { } at && await LookAt(at) is { } panel) return (panel, null);
+        if (recordArea is { } there && await LookAtRecord(there) is { } record) return (null, record);
         Steady = 0;
         var now = DateTime.UtcNow;
-        if (area is not null && now < SearchAfter) return null;
-        if (!thorough && now - lastSearch < TimeSpan.FromSeconds(area is null ? 1.5 : 5)) return null;
+        if (area is not null && recordArea is not null && now < SearchAfter) return default;
+        if (!thorough && now - lastSearch < TimeSpan.FromSeconds(area is null || recordArea is null ? 1.5 : 5)) return default;
         lastSearch = now;
         var zoom = Closer(1);
-        var found = await Task.Run(() => game.Look() is { } all ? BoloList.Panel(game.Read(all, zoom)) : null);
-        if (found is null) return null;
+        var (found, page) = await Task.Run(() =>
+        {
+            if (game.Look() is not { } all) return (null, null);
+            var texts = game.Read(all, zoom);
+            return BoloList.Panel(texts) is { } list ? (list, (RecordPage?)null) : (null, Records.Page(texts));
+        });
+        if (page is not null)
+        {
+            if (recordArea is null) log("found a car page");
+            var part = page.Area.Within(Window()).Whole();
+            recordArea = part;
+            return (null, await LookAtRecord(part));
+        }
+        if (found is null) return default;
         var spot = found.Area.Within(Window()).Whole();
         if (area is null) log("found the list");
         area = spot;
         header = found.Header;
-        return await LookAt(spot);
+        return (await LookAt(spot), null);
+    }
+
+    private async Task<Record?> LookAtRecord(Box at)
+    {
+        var (before, known) = (lastRecordPicture, lastRecord);
+        var zoom = Closer(1.3);
+        (lastRecordPicture, lastRecord) = await Task.Run(() =>
+        {
+            if (game.Look(at) is not { } p) return (null, null);
+            if (p.SameAs(before)) return (before, known);
+            if (!BoloList.LooksLikeList(p) || Records.Page(game.Read(p, zoom)) is not { } page) return (p, null);
+            return (p, new Record(page, page.Suspect is { } s ? p.Crop(s) : null, p.Crop(page.Car) is { } box ? Records.Shot(box) : null));
+        });
+        return lastRecord;
+    }
+
+    /// The yellow Back button, if it's really there.
+    public async Task<Spot?> BackSpot()
+    {
+        if (await OpenTablet() is not { } tablet || header is not { } h) return null;
+        var button = BoloList.BackButton(tablet.Close, h);
+        return await Task.Run(() => game.Look(button) is { } p && BoloList.IsYellow(p) ? new Spot(button.MidX, button.MidY) : (Spot?)null);
     }
 
     private async Task<BoloPanel?> LookAt(Box at)
@@ -111,6 +156,8 @@ public sealed class Eyes(IGame game, Action<string> log)
         if (panel is null) return null;
         Steady = same ? Steady + 1 : 0;
         header = panel.Header.Moved(at.X, at.Y);
+        RowSpots = [];
+        foreach (var (row, spot) in panel.Rows.Zip(panel.Spots)) RowSpots.TryAdd(new Car(row.Plate, row.Vehicle).Id, new(at.X + spot.X, at.Y + spot.Y));
         Note("list: " + string.Join(", ", panel.Rows.Select(r => $"{r.Plate} ({r.Vehicle})")) + (panel.Complete ? "" : "  UNREAD: " + string.Join(" / ", panel.Unread)));
         return panel;
     }

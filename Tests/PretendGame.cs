@@ -14,6 +14,13 @@ sealed class PretendGame : IGame
     public List<Car> Cars = [];
     public string? Street = "Rockport Rd", OnRoad, Red;      // the plate in front of you, and big red words
     public bool Tablet, Login, WrongPage, Radio, Front = true, Busy;
+    public Dictionary<string, string> Colors = [];           // by plate; the rest are Blue
+    public bool NoPages, NoBack;                             // clicks on a car do nothing; the Back button is gone
+    public HashSet<string> TakenOff = [];                    // plates that leave the list the moment they're clicked
+    private Car? page;                                       // the car whose page is open
+    private DateTime pageAt;
+    private const double HeadX = 960, HeadY = 380;           // the words "Vehicle Information", 100 wide
+    private static readonly Box BackAt = BoloList.BackButton(X, new(MidX - U / 2, MidY - 6.5, U, 13));
     public int Top, Panics;                                  // the first car that shows
     public readonly ConcurrentQueue<string> Did = new();
 
@@ -23,7 +30,8 @@ sealed class PretendGame : IGame
     public bool HandsBusy => Busy;
     public Spot? Mouse { get; private set; } = new(5, 5);
 
-    private bool ListShows => Tablet && !Login && !WrongPage && DateTime.UtcNow - opened > TimeSpan.FromSeconds(0.25);
+    private bool PageShows => Tablet && !Login && page is not null && DateTime.UtcNow - pageAt > TimeSpan.FromSeconds(0.15);
+    private bool ListShows => Tablet && !Login && !WrongPage && page is null && DateTime.UtcNow - opened > TimeSpan.FromSeconds(0.25);
     private bool RadioShows => Radio && DateTime.UtcNow - radioUp > TimeSpan.FromSeconds(0.15);
     private IEnumerable<(Car Car, double Y)> Rows => Cars.Skip(Top).Take(8).Select((c, i) => (c, MidY + (0.33 + 0.267 * i) * U));
 
@@ -56,6 +64,19 @@ sealed class PretendGame : IGame
                 Fill(new(MidX - 800, MidY - 3.4 * U, 1600, 6 * U), 30, 40, 70);
                 for (int i = -9; i <= 9; i++) { Fill(new(X.X + i - 2, X.Y + i, 4, 1), 220, 40, 50); Fill(new(X.X + i - 2, X.Y - i, 4, 1), 220, 40, 50); }
                 if (Login) Fill(new(Submit.X - 60, Submit.Y - 12, 120, 24), 240, 200, 60);
+                if (PageShows)
+                {
+                    var ago = DateTime.UtcNow - pageAt;
+                    if (!NoBack) Fill(BackAt, 240, 200, 60);
+                    Fill(new(670, HeadY, 170, 90), 130, 171, 193);
+                    if (ago > TimeSpan.FromSeconds(0.3))     // the car loads, then turns around
+                    {
+                        double long_ = 80 + 40 * Math.Sin(ago.TotalSeconds * 3);
+                        Fill(new(755 - long_ / 2, HeadY + 30, long_, 34), 30, 60, 160);
+                    }
+                    Fill(new(858, HeadY + 126, 51, 49), 200, 200, 200);
+                    if (ago > TimeSpan.FromSeconds(0.4)) Fill(new(874, HeadY + 132, 20, 43), 60, 40, 30);
+                }
                 if (ListShows)
                 {
                     foreach (var (car, y) in Rows)           // so the picture changes when the rows do
@@ -89,6 +110,15 @@ sealed class PretendGame : IGame
                 all.Add(("Car BOLOs", MidX, MidY, U, 13));
                 foreach (var (car, y) in Rows) { all.Add((car.Vehicle, MidX - 0.4 * U, y, 110, 9)); all.Add((car.Plate, MidX + 1.7 * U, y, 40, 9)); }
             }
+            else if (PageShows)
+            {
+                all.Add(("Vehicle Information", HeadX, HeadY, 100, 13));
+                string[] rows = [page!.Vehicle, page.Plate, Colors.GetValueOrDefault(page.Plate, "Blue"), "sometester_1"];
+                foreach (var (i, s) in rows.Index()) all.Add((s, HeadX + 9, HeadY + 23.2 + 23.1 * i, 60, 9));
+                all.Add(("Owner Information", HeadX, HeadY + 110, 100, 13));
+                all.Add(("sometester_1", HeadX + 10, HeadY + 168.6, 60, 9));
+                all.Add(("Some Tester", HeadX, HeadY + 189, 60, 9));
+            }
             else if (Tablet && Login) { all.Add(("Database Login", 960, 400, 200, 20)); all.Add(("SUBMIT", Submit.X, Submit.Y, 60, 14)); }
             else if (Tablet) all.Add(("Dashboard", 960, 200, 100, 14));
             if (OnRoad is not null && !Tablet) all.Add((OnRoad, 900, 600, 45, 14));
@@ -105,17 +135,26 @@ sealed class PretendGame : IGame
 
     private void Clicked(Spot at)
     {
-        if (Tablet && Near(at, X)) { Did.Enqueue("X"); Tablet = false; }
-        else if (Tablet && Near(at, Home)) { Did.Enqueue("home"); WrongPage = false; opened = DateTime.UtcNow; }
+        if (Tablet && Near(at, X)) { Did.Enqueue("X"); Tablet = false; page = null; }
+        else if (Tablet && Near(at, Home)) { Did.Enqueue("home"); WrongPage = false; page = null; opened = DateTime.UtcNow; }
         else if (Tablet && Login && Near(at, Submit)) { Did.Enqueue("submit"); Login = false; opened = DateTime.UtcNow; }
+        else if (PageShows && !NoBack && Math.Abs(at.X - BackAt.MidX) < BackAt.W / 2 && Math.Abs(at.Y - BackAt.MidY) < BackAt.H / 2) { Did.Enqueue("back"); page = null; opened = DateTime.UtcNow.AddSeconds(-0.1); }
+        else if (ListShows && Rows.FirstOrDefault(r => Math.Abs(at.Y - r.Y) < 8 && Math.Abs(at.X - MidX + 0.4 * U) < 55).Car is { } car)
+        {
+            Did.Enqueue(car.Plate);
+            if (TakenOff.Contains(car.Plate)) Cars.Remove(car); else if (!NoPages) { page = car; pageAt = DateTime.UtcNow; }
+        }
         else if (RadioShows && Near(at, PanicAt)) { Did.Enqueue("panic"); Panics++; Radio = false; }
         else Did.Enqueue($"MISSED {at}");
     }
 
+    /// You click a car on the list yourself.
+    public void OpenPage(Car? car) { lock (one) { page = car; pageAt = opened = DateTime.UtcNow; } }
+
     public void Press(GameKey key) => Do(0.03, () =>
     {
         Did.Enqueue(key.ToString());
-        if (key == GameKey.Zero && !Tablet) { Tablet = true; Top = 0; opened = DateTime.UtcNow; }
+        if (key == GameKey.Zero && !Tablet) { Tablet = true; Top = 0; page = null; opened = DateTime.UtcNow; }
         if (key == GameKey.Y) { Radio = !Radio; radioUp = DateTime.UtcNow; }
     });
     public void Click(Spot at) => Do(0.2, () => Clicked(at));
