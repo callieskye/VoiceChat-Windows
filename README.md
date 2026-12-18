@@ -5,6 +5,10 @@ Talk, and it types your police radio messages in the game's chat. Made for the R
 > **Early test version.** It's a remake of a Mac app and hasn't been tried on a real Windows PC yet. The screen reading and PANIC were only tested in a pretend game.
 > This is a fan project. It isn't made or approved by Roblox or the makers of ER:LC. It listens, looks at the game's picture, and uses the keys and mouse. It never touches the game's files or memory, but nobody can promise it's okay with Roblox's rules. Using it is your choice.
 
+## Download
+
+**[Get VoiceChat for Windows](https://github.com/callieskye/VoiceChat-Windows/releases/latest)**, then open `VoiceChat.exe`. There's nothing to install. Windows may warn you because it doesn't know the app. Try it in Notepad before the game.
+
 ## What you can say
 
 | Say | It types |
