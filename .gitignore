@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+/VoiceChat/
+*.zip
+*.exe
+*.user
+.vs/
+.DS_Store

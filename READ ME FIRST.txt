@@ -1,0 +1,38 @@
+VOICECHAT FOR WINDOWS (first test version)
+
+You talk, it types your police radio messages in the game's chat.
+
+START
+1. Right-click the zip, pick "Extract All", then open VoiceChat.exe.
+2. Windows may warn you, because this is a homemade app it doesn't know.
+   Only open it if you got it straight from the person who made it.
+3. Press Start, then click into your game and talk.
+
+TRY IT IN NOTEPAD FIRST
+Open Notepad, press Start in VoiceChat, click into Notepad and say:
+  "dispatch, show me on duty"
+You should see:  t/[R] Dispatch, show me 10-8
+(In the game, the T and the / open the chat.)
+
+THINGS TO SAY
+  dispatch ...            then: show me on duty, copy that, I need backup, 10 4
+  save plate A B C 1 2 3  then: bolo 1
+  traffic stop            then: run plate A B C 1 2 3, code 4, more units,
+                                suspect fleeing, one in custody, clear
+  never mind              cancels
+
+NOT IN THIS VERSION YET
+Reading plates and BOLOs off the screen, and the automatic PANIC button.
+
+NOT WORKING?
+- It can't hear you: Settings > Privacy & security > Microphone, and turn on
+  "Let desktop apps access your microphone".
+- It says there's no English speech recognition: Settings > Time & language >
+  Speech, and add English (United States).
+- It hears you but nothing gets typed: don't run Roblox as administrator.
+- It crashed: send back the file it names.
+
+GOOD TO KNOW
+It only listens and presses keys. It never touches Roblox's files or memory.
+Still, we can't promise Roblox is okay with it, so using it is your choice.
+Your voice stays on your PC. Settings are in %AppData%\VoiceChat.
